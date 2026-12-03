@@ -3,6 +3,9 @@
  * 画面描画・UIイベント処理
  */
 
+// 改行を <br> に変換する（CommonMark デフォルトでは段落内の改行は無視される）
+marked.use({ breaks: true });
+
 import { parseEntries, entriesToMd, addEntry, editEntry, deleteEntry, formatTimestamp, currentYearMonthFile } from './memo.js';
 import { fetchFile, saveFile, fetchFileList, deleteFile } from './api.js';
 
@@ -289,8 +292,8 @@ async function initMonthSelect(selectFile = null) {
   const files = await fetchFileList();
   const thisMonth = currentYearMonthFile();  // 例: "202611.md"
 
-  // ファイルが存在しない場合は当月ファイルをダミーとして追加
-  const list = files.length > 0 ? files : [thisMonth];
+  // 当月ファイルがリストに存在しない場合は先頭に追加
+  const list = files.includes(thisMonth) ? files : [thisMonth, ...files];
 
   // 新しい順（辞書順降順）で並べる
   list.sort((a, b) => b.localeCompare(a));
