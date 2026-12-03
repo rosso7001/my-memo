@@ -314,6 +314,32 @@ button:hover {
   margin-top: 8px;
 }
 
+/* ===== ドラッグ＆ドロップ ===== */
+
+/* ドラッグ中のカード（元の位置）: 半透明に */
+.entry-item.dragging {
+  opacity: 0.35;
+}
+
+/* ドロップ先ハイライト */
+.entry-item.drag-over {
+  border: 2px dashed #3b82d4;
+  background: #f0f4ff;
+}
+
+/* スマホ: 指に追従するゴースト */
+.touch-dragging {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.85;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #3b82d4;
+  padding: 12px 16px;
+  z-index: 9999;
+}
+
 /* ===== レスポンシブ（スマホ） ===== */
 @media (max-width: 600px) {
   #main-area {

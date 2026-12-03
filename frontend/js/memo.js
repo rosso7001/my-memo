@@ -115,6 +115,28 @@ export function deleteEntry(entries, timestamp) {
 }
 
 /**
+ * srcTs のエントリ本文を destTs のエントリ末尾に改行1つで結合し、srcTs を削除した新しい配列を返す
+ * タイムスタンプは destTs のものを維持する
+ * @param {Array} entries
+ * @param {string} srcTs  - ドラッグした側（削除される）
+ * @param {string} destTs - ドロップ先（タイムスタンプを維持）
+ * @returns {Array}
+ */
+export function mergeEntry(entries, srcTs, destTs) {
+  const src  = entries.find(e => e.timestamp === srcTs);
+  const dest = entries.find(e => e.timestamp === destTs);
+  if (!src || !dest) return entries;
+
+  return entries
+    .filter(e => e.timestamp !== srcTs)
+    .map(e =>
+      e.timestamp === destTs
+        ? { ...e, content: e.content + '\n' + src.content }
+        : e
+    );
+}
+
+/**
  * 当該年月のファイル名を返す（例: "202611.md"）
  * @returns {string}
  */

@@ -6,7 +6,7 @@
 // 改行を <br> に変換する（CommonMark デフォルトでは段落内の改行は無視される）
 marked.use({ breaks: true });
 
-import { parseEntries, entriesToMd, addEntry, editEntry, deleteEntry, formatTimestamp, currentYearMonthFile } from './memo.js';
+import { parseEntries, entriesToMd, addEntry, editEntry, deleteEntry, mergeEntry, formatTimestamp, currentYearMonthFile } from './memo.js';
 import { fetchFile, saveFile, fetchFileList, deleteFile } from './api.js';
 
 // 現在読み込んでいるファイルの SHA をキャッシュ
@@ -61,6 +61,7 @@ function renderEntries(entries) {
     const item = document.createElement('div');
     item.className = 'entry-item';
     item.dataset.timestamp = entry.timestamp;
+    item.draggable = true;
 
     item.innerHTML = `
       <div class="entry-header">
@@ -87,6 +88,9 @@ function renderEntries(entries) {
   list.querySelectorAll('.btn-delete').forEach(btn => {
     btn.addEventListener('click', () => onDeleteClick(btn.dataset.ts));
   });
+
+  // ドラッグ＆ドロップ（PC・タッチ共通）
+  setupDragMerge(list);
 }
 
 // ---- データ読み込み ----
@@ -206,6 +210,153 @@ async function onDeleteClick(ts) {
   } finally {
     setLoading(false);
   }
+}
+
+// ---- エントリマージ（ドラッグ＆ドロップ） ----
+
+/**
+ * PC のドラッグ＆ドロップ と スマホのタッチ操作 両方に対応したエントリマージ。
+ * カードを掴んで別のカードに重ねて離すと確認ダイアログ → マージ実行。
+ */
+function setupDragMerge(list) {
+  let dragSrcTs = null;      // ドラッグ中のエントリの timestamp
+  let touchClone = null;     // タッチ操作時の浮かせるクローン要素
+  let lastDropTarget = null; // 直前にハイライトしていたカード
+
+  // ---- ユーティリティ ----
+
+  function getItemByTouch(x, y) {
+    // タッチ座標にある entry-item を返す（クローンを一時非表示にして判定）
+    if (touchClone) touchClone.style.display = 'none';
+    const el = document.elementFromPoint(x, y);
+    if (touchClone) touchClone.style.display = '';
+    return el ? el.closest('.entry-item') : null;
+  }
+
+  function clearDropHighlight() {
+    if (lastDropTarget) {
+      lastDropTarget.classList.remove('drag-over');
+      lastDropTarget = null;
+    }
+  }
+
+  async function executeMerge(srcTs, destTs) {
+    if (srcTs === destTs) return;
+    const srcDate  = formatTimestamp(srcTs);
+    const destDate = formatTimestamp(destTs);
+    if (!confirm(`「${srcDate}」を「${destDate}」にマージしますか？`)) return;
+
+    setLoading(true);
+    setStatus('');
+    try {
+      const entries = mergeEntry(currentEntries, srcTs, destTs);
+      await saveMemo(entries, 'エントリマージ');
+      renderEntries(currentEntries);
+      setStatus('マージしました');
+    } catch (e) {
+      setStatus(`マージエラー: ${e.message}`, true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ---- PC: HTML5 Drag and Drop ----
+
+  list.querySelectorAll('.entry-item').forEach(item => {
+    item.addEventListener('dragstart', e => {
+      dragSrcTs = item.dataset.timestamp;
+      item.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging');
+      clearDropHighlight();
+      dragSrcTs = null;
+    });
+
+    item.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (item.dataset.timestamp === dragSrcTs) return;
+      clearDropHighlight();
+      item.classList.add('drag-over');
+      lastDropTarget = item;
+    });
+
+    item.addEventListener('dragleave', () => {
+      item.classList.remove('drag-over');
+      if (lastDropTarget === item) lastDropTarget = null;
+    });
+
+    item.addEventListener('drop', e => {
+      e.preventDefault();
+      const destTs = item.dataset.timestamp;
+      clearDropHighlight();
+      if (dragSrcTs && dragSrcTs !== destTs) {
+        executeMerge(dragSrcTs, destTs);
+      }
+      dragSrcTs = null;
+    });
+  });
+
+  // ---- スマホ: Touch Events ----
+
+  list.querySelectorAll('.entry-item').forEach(item => {
+    item.addEventListener('touchstart', e => {
+      // ボタン操作中はドラッグ開始しない
+      if (e.target.closest('button')) return;
+      dragSrcTs = item.dataset.timestamp;
+
+      // カードのゴースト（浮かせるクローン）を作成
+      const rect = item.getBoundingClientRect();
+      touchClone = item.cloneNode(true);
+      touchClone.classList.add('touch-dragging');
+      touchClone.style.width  = rect.width  + 'px';
+      touchClone.style.height = rect.height + 'px';
+      touchClone.style.top    = rect.top  + window.scrollY + 'px';
+      touchClone.style.left   = rect.left + 'px';
+      document.body.appendChild(touchClone);
+
+      item.classList.add('dragging');
+    }, { passive: true });
+
+    item.addEventListener('touchmove', e => {
+      if (!dragSrcTs) return;
+      e.preventDefault();
+
+      const touch = e.touches[0];
+      // クローンを指に追従させる
+      const rect = touchClone.getBoundingClientRect();
+      touchClone.style.top  = (touch.clientY - rect.height / 2 + window.scrollY) + 'px';
+      touchClone.style.left = (touch.clientX - rect.width  / 2) + 'px';
+
+      // ドロップ先のハイライト
+      clearDropHighlight();
+      const target = getItemByTouch(touch.clientX, touch.clientY);
+      if (target && target.dataset.timestamp !== dragSrcTs) {
+        target.classList.add('drag-over');
+        lastDropTarget = target;
+      }
+    }, { passive: false });
+
+    item.addEventListener('touchend', e => {
+      if (!dragSrcTs) return;
+
+      const touch = e.changedTouches[0];
+      const target = getItemByTouch(touch.clientX, touch.clientY);
+      const destTs = target ? target.dataset.timestamp : null;
+
+      // クローンとハイライトを除去
+      if (touchClone) { touchClone.remove(); touchClone = null; }
+      item.classList.remove('dragging');
+      clearDropHighlight();
+
+      if (destTs && dragSrcTs !== destTs) {
+        executeMerge(dragSrcTs, destTs);
+      }
+      dragSrcTs = null;
+    });
+  });
 }
 
 // ---- ファイルマージ ----
